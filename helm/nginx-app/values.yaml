@@ -4,7 +4,7 @@ replicaCount: 2
 
 image:
   repository: python1988/nginx-app
-  tag: 143
+  tag: 144
   pullPolicy: IfNotPresent
 
 service:
