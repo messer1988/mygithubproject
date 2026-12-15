@@ -19,6 +19,8 @@ pipeline {
      * 🧩 PARAMETERS
      ********************************************************************/
     parameters {
+        choice(name: 'SCENARIO', choices: ['DEPLOY', 'HEALTHCHECK', 'FULL_DIAGNOSTICS', 'CERT_CHECK', 'NETWORK_CHECK', 'CREDENTIALS_CHECK', 'ISTIO_INSTALL', 'ISTIO_DELETE'], description: 'Pipeline scenario')
+        string(name: 'CERT_WARNING_DAYS', defaultValue: '30', description: 'Certificate warning threshold')
         choice(name: 'DockerImage', choices: ['', 'nginx-app'], description: 'Выбор образа приложения из DockerHub')
         booleanParam(name: 'Install_istio', defaultValue: false, description: 'Сценарий установки ISTIO')
         booleanParam(name: 'Delete_istio', defaultValue: false, description: 'Сценарий удаления ISTIO')
@@ -27,6 +29,7 @@ pipeline {
      * ⚙️ OPTIONS
      ********************************************************************/
     options {
+        disableConcurrentBuilds()
         ansiColor('xterm')
         timestamps()
     }
@@ -45,27 +48,46 @@ pipeline {
         /******************************************************************
          * 🧭 2) CLUSTER HEALTHCHECK (INFO)
          ******************************************************************/
-        stage('Checkout_Cluster'){
+        stage('Validate scenario') {
             steps {
-                echo '\033[35m============ CLUSTER HEALTHCHECK (INFO) ===============\033[0m'
-                sh 'kubectl get nodes' //проверка работы Control Panel
-                sh 'kubectl -n ingress-nginx get pods' // проверка работы ingress
-                sh 'minikube status'
-                sh 'kubectl get pods -A' //Вывести статус всех Pod
-                sh 'helm version'
-                sh 'kubectl cluster-info'
-
+                script {
+                    if (params.Install_istio && params.Delete_istio) {
+                        error('Conflicting Istio flags')
+                    }
+                    if (params.SCENARIO != 'DEPLOY' && (params.Install_istio || params.Delete_istio)) {
+                        error('Use SCENARIO without legacy Istio flags')
+                    }
+                    if (params.SCENARIO == 'DEPLOY' && params.Delete_istio) {
+                        error('Use ISTIO_DELETE explicitly')
+                    }
+                }
+            }
+        }
+        stage('Cluster Diagnostics') {
+            when { expression { params.SCENARIO in ['DEPLOY','HEALTHCHECK','FULL_DIAGNOSTICS','CERT_CHECK','NETWORK_CHECK','CREDENTIALS_CHECK'] } }
+            steps {
+                withCredentials([file(credentialsId: 'kubeconfig-dev', variable: 'KUBECONFIG')]) {
+                    script {
+                        int rc = sh(returnStatus: true, script: 'python3 diagnostics/main.py')
+                        if (rc == 1) { unstable('Diagnostic warnings') }
+                        else if (rc != 0) { error('Diagnostic failures; see report') }
+                    }
+                }
+            }
+            post {
+                always { archiveArtifacts artifacts: 'diagnostics/reports/*', allowEmptyArchive: true }
             }
         }
         stage('Uninstall Istio (cleanup)') {
             when {
                 expression {
-                    params.Delete_istio == true
+                    params.SCENARIO == 'ISTIO_DELETE'
                 }
             }
             steps {
                 echo '\033[35m============ Uninstall Istio (cleanup) ===============\033[0m'
-                sh """
+                withCredentials([file(credentialsId: 'kubeconfig-dev', variable: 'KUBECONFIG')]) {
+                    sh """
       set -e
 
       # 0) remove helm releases if exist (ignore errors)
@@ -83,6 +105,7 @@ pipeline {
       # 3) delete istio CRDs (cluster-wide)
       kubectl get crd | awk '{print \$1}' | grep -E 'istio\\.io|istio' | xargs -r kubectl delete crd || true
     """
+                }
             }
         }
         /******************************************************************
@@ -91,12 +114,13 @@ pipeline {
         stage('Install Istio (base/istiod/gateway)') {
             when {
                 expression {
-                    params.Install_istio == true
+                    params.SCENARIO == 'ISTIO_INSTALL' || (params.SCENARIO == 'DEPLOY' && params.Install_istio)
                 }
             }
             steps {
                 echo '\033[35m============ INSTALL ISTIO ===============\033[0m'
-                sh """
+                withCredentials([file(credentialsId: 'kubeconfig-dev', variable: 'KUBECONFIG')]) {
+                    sh """
       set -e
 
       ${HELM} repo add istio https://istio-release.storage.googleapis.com/charts
@@ -104,22 +128,24 @@ pipeline {
 
       # 1) CRDs/база
       ${HELM} upgrade --install istio-base istio/base \
-        -n istio-system --create-namespace --wait
+        -n istio-system --version 1.32.1 --create-namespace --wait
 
       # 2) control plane
       ${HELM} upgrade --install istiod istio/istiod \
-        -n istio-system --wait
+        -n istio-system --version 1.32.1 --wait
 
       # 3) ingress gateway (это отдельный chart)
       ${HELM} upgrade --install istio-ingressgateway istio/gateway \
-        -n istio-system --wait --timeout 10m
+        -n istio-system --version 1.32.1 --wait --timeout 10m
     """
+                }
             }
         }
         /******************************************************************
          * 🐳 3) DOCKER DEBUG
          ******************************************************************/
         stage('Debug Docker') {
+            when { expression { params.SCENARIO == 'DEPLOY' } }
             steps {
                 echo '\033[35m============ DOCKER DEBUG ===============\033[0m'
                 sh 'echo "PATH=$PATH"'
@@ -132,12 +158,14 @@ pipeline {
          * 🔐 4) DOCKER LOGIN
          ******************************************************************/
         stage('Docker Login') {
+            when { expression { params.SCENARIO == 'DEPLOY' } }
             steps {
                 echo '\033[35m============ DOCKER LOGIN ===============\033[0m'
                 withCredentials([usernamePassword(credentialsId: 'dockerhub-creds', usernameVariable: 'DOCKER_USER', passwordVariable: 'DOCKER_PASS')]) {
-                    sh """
-            echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin ${REGISTRY}
-          """
+                    sh '''
+            set +x
+            printf '%s' "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin "$REGISTRY"
+          '''
                 }
             }
         }
@@ -145,6 +173,7 @@ pipeline {
          * 🏗️ 5) BUILD & PUSH (MULTI-ARCH)
          ******************************************************************/
         stage('Build & Push (multi-arch)') {
+            when { expression { params.SCENARIO == 'DEPLOY' } }
             steps {
                 echo '\033[35m============ BUILD & PUSH (MULTI-ARCH) ===============\033[0m'
                 sh """
@@ -168,6 +197,7 @@ pipeline {
          * 🔢 6) AUTO VERSION BUMP + COMMIT (values.yaml)
          ******************************************************************/
         stage('Auto Version Bump & Commit') {
+            when { expression { params.SCENARIO == 'DEPLOY' } }
             steps {
                 echo '\033[35m============ AUTO VERSION BUMP + COMMIT (values.yaml) ===============\033[0m'
                 script {
@@ -180,34 +210,25 @@ pipeline {
                     def currentTag = sh(script: "grep -E '^ *tag:' ${valuesFile} | awk '{print \$2}'", returnStdout: true).trim()
                     echo "📘 Текущий image.tag: ${currentTag}"
 
-                    // Проверка: число или нет
-                    def nextTag
-                    if (currentTag.isInteger()) {
-                        nextTag = (currentTag.toInteger() + 1).toString()
-                        echo "✅ Найден числовой тег, обновляем ${currentTag} → ${nextTag}"
-                    } else {
-                        echo "⚠️ Тег '${currentTag}' не является числом, начинаем нумерацию с 1"
-                        nextTag = "1"
-                    }
-
+                    def nextTag = env.BUILD_NUMBER
                     // Обновляем values.yaml
                     sh """
                 sed -i '' 's/tag: ${currentTag}/tag: ${nextTag}/' ${valuesFile}
             """
 
                     // Коммитим изменения в GitHub
-                    withCredentials([usernamePassword(credentialsId: 'UserGitPush', usernameVariable: 'GIT_USER', passwordVariable: 'GIT_TOKEN')]) {
+                    withCredentials([gitUsernamePassword(credentialsId: 'UserGitPush', gitToolName: 'Default')]) {
                         sh """
                     git config user.email "jenkins@ci.local"
                     git config user.name "Jenkins CI"
                     git add ${valuesFile}
-                    git commit -m "🔄 Auto bump image.tag to ${nextTag}"
-                    git push https://${GIT_USER}:${GIT_TOKEN}@github.com/messer1988/mygithubproject.git HEAD:main
+                    git diff --cached --quiet || git commit -m "🔄 Auto bump image.tag to ${nextTag}"
+                    git push origin HEAD:main
                 """
                     }
 
                     // Сохраняем новую версию для Helm Deploy
-                    env.IMAGE_TAG = nextTag
+                    // IMAGE_TAG already equals BUILD_NUMBER
                 }
             }
         }
@@ -215,9 +236,11 @@ pipeline {
          * 🔐 7) TLS GENERATION (mkcert → secret nginx-tls)
          ******************************************************************/
         stage('Generate TLS with mkcert') {
+            when { expression { params.SCENARIO == 'DEPLOY' } }
             steps {
                 echo '\033[35m============ TLS GENERATION (mkcert → secret nginx-tls) ===============\033[0m'
-                sh """
+                withCredentials([file(credentialsId: 'kubeconfig-dev', variable: 'KUBECONFIG')]) {
+                    sh """
           echo '🔐 Генерация TLS сертификата nginx.local через mkcert...'
           # создаём сертификаты в каталоге ./tls
           mkdir -p tls
@@ -227,16 +250,18 @@ pipeline {
                 kubectl -n istio-system delete secret nginx-tls --ignore-not-found=true
                 kubectl -n istio-system create secret tls nginx-tls \
                 --cert=tls/nginx.local.pem \
-                --key=tls/nginx.local-key.pem
+                --key=tls/nginx.local-key.pem --dry-run=client -o yaml | kubectl apply -f -
 
           echo '✅ TLS сертификат и Secret обновлены.'
         """
+                }
             }
         }
         /******************************************************************
          * ⛵ 8) HELM DEPLOY
          ******************************************************************/
         stage('Helm Deploy') {
+            when { expression { params.SCENARIO == 'DEPLOY' } }
             steps {
                 echo '\033[35m============ HELM DEPLOY ===============\033[0m'
                 withCredentials([file(credentialsId: 'kubeconfig-dev', variable: 'KUBECONFIG')]) {
@@ -255,6 +280,7 @@ pipeline {
          * ✅ 9) VERIFY ROLLOUT
          ******************************************************************/
         stage('Verify Rollout') {
+            when { expression { params.SCENARIO == 'DEPLOY' } }
             steps {
                 echo '\033[35m============ VERIFY ROLLOUT ===============\033[0m'
                 withCredentials([file(credentialsId: 'kubeconfig-dev', variable: 'KUBECONFIG')]) {
@@ -270,23 +296,12 @@ pipeline {
      * 🧹 POST
      ********************************************************************/
     post {
-        success {
-            echo "✅ Deployed ${IMAGE_REPO}:${IMAGE_TAG} to ns=${NAMESPACE}"
-        }
-        failure {
-            echo "⚠️ Failure. Attempting cleanup (optional)."
-            script {
-                try {
-                    withCredentials([file(credentialsId: 'kubeconfig-dev', variable: 'KUBECONFIG')]) {
-                        sh "${HELM} status ${RELEASE} -n ${NAMESPACE} >/dev/null 2>&1 && ${HELM} uninstall ${RELEASE} -n ${NAMESPACE} || true"
-                    }
-                } catch (err) {
-                    echo "Cleanup skipped: ${err}"
-                }
-            }
-        }
+        success { echo "Scenario ${params.SCENARIO} completed" }
+        failure { echo 'Failure: existing releases preserved' }
         always {
-            sh 'docker logout || true'
+            script {
+                if (params.SCENARIO == 'DEPLOY') { sh 'docker logout || true' }
+            }
         }
     }
 }
