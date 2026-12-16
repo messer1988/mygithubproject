@@ -109,28 +109,27 @@ pipeline {
                 }
             }
         }
-
-        /********************************************************************
-         * 🧹 POST
-         ********************************************************************/
-        post {
-            success {
-                script {
-                    if (params.Deploy_ansible) {
-                        echo '✅ Ansible Playbook successfully completed'
-                    } else {
-                        echo 'ℹ️ Deploy_ansible scenario was not selected'
-                    }
+    }
+    /********************************************************************
+     * 🧹 POST
+     ********************************************************************/
+    post {
+        success {
+            script {
+                if (params.Deploy_ansible) {
+                    echo '✅ Ansible Playbook successfully completed'
+                } else {
+                    echo 'ℹ️ Deploy_ansible scenario was not selected'
                 }
             }
+        }
 
-            failure {
-                echo '❌ Pipeline failed. Check Console Output'
-            }
+        failure {
+            echo '❌ Pipeline failed. Check Console Output'
+        }
 
-            always {
-                echo '============ PIPELINE FINISHED ==============='
-            }
+        always {
+            echo '============ PIPELINE FINISHED ==============='
         }
     }
 }
