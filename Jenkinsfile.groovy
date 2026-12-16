@@ -293,29 +293,6 @@ pipeline {
             }
         }
     }
-    stage('Ansible Ping') {
-        when {
-            expression {
-                params.Deploy_ansible == true
-            }
-        }
-
-        options {
-            timeout(time: 2, unit: 'MINUTES')
-        }
-
-        steps {
-            dir('ansible') {
-                sh '''
-                ansible --version
-
-                ansible-playbook \
-                    -i inventory/hosts.yaml \
-                    playbooks/playbook.yaml
-            '''
-            }
-        }
-    }
     /********************************************************************
      * 🧹 POST
      ********************************************************************/
