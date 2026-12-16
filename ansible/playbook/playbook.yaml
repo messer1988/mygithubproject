@@ -1,4 +1,8 @@
 ---
+- hosts: all
+  become: yes
+  become_user: meeser
+
 - name: Check Linux servers availability
   hosts: linux_servers
   gather_facts: false
