@@ -5,10 +5,16 @@ pipeline {
      * 🌍 GLOBAL ENV
      ********************************************************************/
     environment {
+        ANSIBLE           = '/opt/homebrew/bin/ansible'
+        ANSIBLE_PLAYBOOK  = '/opt/homebrew/bin/ansible-playbook'
+        ANSIBLE_INVENTORY = '/opt/homebrew/bin/ansible-inventory'
+
         ANSIBLE_PATH = 'ansible'
         INVENTORY    = 'inventory/hosts.yaml'
         PLAYBOOK     = 'playbooks/playbook.yaml'
         credentialsId = 'meeser_ansible'
+
+        PATH = "/opt/homebrew/bin:/usr/local/bin:${env.PATH}"
     }
 
     /********************************************************************
