@@ -1,0 +1,14 @@
+---
+- name: Check Linux servers availability
+  hosts: linux_servers
+  gather_facts: false
+  become: false
+
+  tasks:
+    - name: Ping Linux server
+      ansible.builtin.ping:
+      register: ping_result
+
+    - name: Show ping result
+      ansible.builtin.debug:
+        var: ping_result.ping
