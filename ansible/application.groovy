@@ -26,6 +26,7 @@ pipeline {
                 params.Deploy_ansible == true
             }
         }
+    }
 
         options {
             timeout(time: 2, unit: 'MINUTES')
@@ -43,4 +44,3 @@ pipeline {
             }
         }
     }
-}
