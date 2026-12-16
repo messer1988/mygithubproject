@@ -20,18 +20,10 @@ pipeline {
         ansiColor('xterm')
         timestamps()
     }
-    stage('Ansible Ping') {
+    stage('Deploy_ansible') {
         when {
-            expression {
-                params.Deploy_ansible == true
-            }
+            expression { params.Deploy_ansible == true }
         }
-    }
-
-        options {
-            timeout(time: 2, unit: 'MINUTES')
-        }
-
         steps {
             dir('ansible') {
                 sh '''
@@ -39,8 +31,9 @@ pipeline {
 
                 ansible-playbook \
                     -i inventory/hosts.yaml \
-                    playbooks/ping.yaml
+                    playbooks/playbook.yaml
             '''
             }
         }
     }
+}
