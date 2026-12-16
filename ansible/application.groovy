@@ -77,7 +77,7 @@ pipeline {
 
                     withCredentials([
                             sshUserPrivateKey(
-                                    credentialsId: 'meeser_ansible',
+                                    credentialsId: 'meeser',
                                     keyFileVariable: 'SSH_KEY',
                                     usernameVariable: 'SSH_USER'
                             )
