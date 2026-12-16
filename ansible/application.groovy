@@ -5,13 +5,13 @@ pipeline {
      * 🌍 GLOBAL ENV
      ********************************************************************/
     environment {
-        ANSIBLE           = '/opt/homebrew/bin/ansible'
-        ANSIBLE_PLAYBOOK  = '/opt/homebrew/bin/ansible-playbook'
+        ANSIBLE = '/opt/homebrew/bin/ansible'
+        ANSIBLE_PLAYBOOK = '/opt/homebrew/bin/ansible-playbook'
         ANSIBLE_INVENTORY = '/opt/homebrew/bin/ansible-inventory'
 
         ANSIBLE_PATH = 'ansible'
-        INVENTORY    = 'inventory/hosts.yaml'
-        PLAYBOOK     = 'playbooks/playbook.yaml'
+        INVENTORY = 'inventory/hosts.yaml'
+        PLAYBOOK = 'playbooks/playbook.yaml'
         credentialsId = 'meeser_ansible'
 
         PATH = "/opt/homebrew/bin:/usr/local/bin:${env.PATH}"
@@ -72,55 +72,65 @@ pipeline {
             }
 
             steps {
-                echo '\033[35m============ DEPLOY ANSIBLE ===============\033[0m'
+                echo '============ DEPLOY ANSIBLE ==============='
 
                 dir("${env.ANSIBLE_PATH}") {
                     sh '''
-                        set -e
+                set -e
 
-                        echo "===== ANSIBLE VERSION ====="
-                        ansible --version
+                echo "===== CHECK ENVIRONMENT ====="
+                whoami
+                echo "PATH=$PATH"
 
-                        echo "===== CHECK INVENTORY ====="
-                        ansible-inventory -i "$INVENTORY" --graph
+                echo "===== CHECK ANSIBLE ====="
+                test -x "$ANSIBLE"
+                test -x "$ANSIBLE_PLAYBOOK"
+                test -x "$ANSIBLE_INVENTORY"
 
-                        echo "===== CHECK PLAYBOOK SYNTAX ====="
-                        ansible-playbook \
-                            -i "$credentialsId"
-                            -i "$INVENTORY" \
-                            "$PLAYBOOK" \
-                            --syntax-check
+                echo "===== ANSIBLE VERSION ====="
+                "$ANSIBLE" --version
 
-                        echo "===== RUN ANSIBLE PLAYBOOK ====="
-                        ansible-playbook \
-                            -i "$INVENTORY" \
-                            "$PLAYBOOK"
-                    '''
-                }
-            }
-        }
-    }
+                echo "===== CHECK INVENTORY ====="
+                "$ANSIBLE_INVENTORY" \
+                    -i "$INVENTORY" \
+                    --graph
 
-    /********************************************************************
-     * 🧹 POST
-     ********************************************************************/
-    post {
-        success {
-            script {
-                if (params.Deploy_ansible) {
-                    echo '✅ Ansible Playbook successfully completed'
-                } else {
-                    echo 'ℹ️ Deploy_ansible scenario was not selected'
+                echo "===== CHECK PLAYBOOK SYNTAX ====="
+                "$ANSIBLE_PLAYBOOK" \
+                    -i "$INVENTORY" \
+                    "$PLAYBOOK" \
+                    --syntax-check
+
+                echo "===== RUN ANSIBLE PLAYBOOK ====="
+                "$ANSIBLE_PLAYBOOK" \
+                    -i "$INVENTORY" \
+                    "$PLAYBOOK"
+            '''
                 }
             }
         }
 
-        failure {
-            echo '❌ Pipeline failed. Check Console Output'
-        }
+        /********************************************************************
+         * 🧹 POST
+         ********************************************************************/
+        post {
+            success {
+                script {
+                    if (params.Deploy_ansible) {
+                        echo '✅ Ansible Playbook successfully completed'
+                    } else {
+                        echo 'ℹ️ Deploy_ansible scenario was not selected'
+                    }
+                }
+            }
 
-        always {
-            echo '============ PIPELINE FINISHED ==============='
+            failure {
+                echo '❌ Pipeline failed. Check Console Output'
+            }
+
+            always {
+                echo '============ PIPELINE FINISHED ==============='
+            }
         }
     }
 }
