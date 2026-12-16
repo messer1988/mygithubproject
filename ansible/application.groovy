@@ -8,6 +8,7 @@ pipeline {
         ANSIBLE_PATH = 'ansible'
         INVENTORY    = 'inventory/hosts.yaml'
         PLAYBOOK     = 'playbooks/playbook.yaml'
+        credentialsId = 'meeser_ansible'
     }
 
     /********************************************************************
@@ -79,6 +80,7 @@ pipeline {
 
                         echo "===== CHECK PLAYBOOK SYNTAX ====="
                         ansible-playbook \
+                            -i "$credentialsId"
                             -i "$INVENTORY" \
                             "$PLAYBOOK" \
                             --syntax-check
