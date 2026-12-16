@@ -11,7 +11,7 @@ pipeline {
 
         ANSIBLE_PATH = 'ansible'
         INVENTORY = 'inventory/hosts.yaml'
-        PLAYBOOK = 'playbooks/playbook.yaml'
+        PLAYBOOK = 'playbook/playbook.yaml'
         credentialsId = 'meeser_ansible'
 
         PATH = "/opt/homebrew/bin:/usr/local/bin:${env.PATH}"
