@@ -77,7 +77,7 @@ pipeline {
 
                     withCredentials([
                             sshUserPrivateKey(
-                                    credentialsId: 'linux-server-ssh',
+                                    credentialsId: 'linux',
                                     keyFileVariable: 'SSH_KEY',
                                     usernameVariable: 'SSH_USER'
                             )
