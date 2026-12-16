@@ -5,16 +5,15 @@ pipeline {
      * 🌍 GLOBAL ENV
      ********************************************************************/
     environment {
-        ANSIBLE = '/opt/homebrew/bin/ansible'
-        ANSIBLE_PLAYBOOK = '/opt/homebrew/bin/ansible-playbook'
+        ANSIBLE           = '/opt/homebrew/bin/ansible'
+        ANSIBLE_PLAYBOOK  = '/opt/homebrew/bin/ansible-playbook'
         ANSIBLE_INVENTORY = '/opt/homebrew/bin/ansible-inventory'
 
         ANSIBLE_PATH = 'ansible'
-        INVENTORY = 'inventory/hosts.yaml'
-        PLAYBOOK = 'playbook/playbook.yaml'
-        credentialsId = 'meeser_ansible'
+        INVENTORY    = 'inventory/hosts.yaml'
+        PLAYBOOK     = 'playbook/playbook.yaml'
 
-        PATH = "/opt/homebrew/bin:/usr/local/bin:${env.PATH}"
+        PATH = '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
     }
 
     /********************************************************************
@@ -40,12 +39,12 @@ pipeline {
 
     stages {
 
-        /******************************************************************
+        /****************************************************************
          * 📦 1) CHECKOUT SOURCE
-         ******************************************************************/
+         ****************************************************************/
         stage('Checkout') {
             steps {
-                echo '\033[35m============ CHECKOUT SOURCE ===============\033[0m'
+                echo '============ CHECKOUT SOURCE ==============='
 
                 checkout scm
 
@@ -57,9 +56,9 @@ pipeline {
             }
         }
 
-        /******************************************************************
+        /****************************************************************
          * 🐧 2) DEPLOY ANSIBLE
-         ******************************************************************/
+         ****************************************************************/
         stage('Deploy_ansible') {
             when {
                 expression {
@@ -75,41 +74,45 @@ pipeline {
                 echo '============ DEPLOY ANSIBLE ==============='
 
                 dir("${env.ANSIBLE_PATH}") {
-                    sh '''
-                set -e
 
-                echo "===== CHECK ENVIRONMENT ====="
-                whoami
-                echo "PATH=$PATH"
+                    withCredentials([
+                            sshUserPrivateKey(
+                                    credentialsId: 'linux-server-ssh',
+                                    keyFileVariable: 'SSH_KEY',
+                                    usernameVariable: 'SSH_USER'
+                            )
+                    ]) {
+                        sh '''
+                            set -e
+                            set +x
 
-                echo "===== CHECK ANSIBLE ====="
-                test -x "$ANSIBLE"
-                test -x "$ANSIBLE_PLAYBOOK"
-                test -x "$ANSIBLE_INVENTORY"
+                            echo "===== ANSIBLE VERSION ====="
+                            "$ANSIBLE" --version
 
-                echo "===== ANSIBLE VERSION ====="
-                "$ANSIBLE" --version
+                            echo "===== CHECK INVENTORY ====="
+                            "$ANSIBLE_INVENTORY" \
+                                -i "$INVENTORY" \
+                                --graph
 
-                echo "===== CHECK INVENTORY ====="
-                "$ANSIBLE_INVENTORY" \
-                    -i "$INVENTORY" \
-                    --graph
+                            echo "===== CHECK PLAYBOOK SYNTAX ====="
+                            "$ANSIBLE_PLAYBOOK" \
+                                -i "$INVENTORY" \
+                                "$PLAYBOOK" \
+                                --syntax-check
 
-                echo "===== CHECK PLAYBOOK SYNTAX ====="
-                "$ANSIBLE_PLAYBOOK" \
-                    -i "$INVENTORY" \
-                    "$PLAYBOOK" \
-                    --syntax-check
-
-                echo "===== RUN ANSIBLE PLAYBOOK ====="
-                "$ANSIBLE_PLAYBOOK" \
-                    -i "$INVENTORY" \
-                    "$PLAYBOOK"
-            '''
+                            echo "===== RUN ANSIBLE PLAYBOOK ====="
+                            "$ANSIBLE_PLAYBOOK" \
+                                -i "$INVENTORY" \
+                                "$PLAYBOOK" \
+                                --user "$SSH_USER" \
+                                --private-key "$SSH_KEY"
+                        '''
+                    }
                 }
             }
         }
     }
+
     /********************************************************************
      * 🧹 POST
      ********************************************************************/

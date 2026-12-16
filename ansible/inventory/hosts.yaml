@@ -1,9 +1,9 @@
+---
 all:
   children:
     linux_servers:
       hosts:
         linux-server-01:
           ansible_host: 192.168.50.167
-          ansible_user: ubuntu
           ansible_port: 22
           ansible_python_interpreter: /usr/bin/python3
